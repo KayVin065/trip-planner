@@ -16,16 +16,23 @@ nav {
 }
 
 /* Pushes Profile Settings to the bottom of the sidebar */
-nav button:last-child {
+nav a:last-child {
   margin-top: auto;
 }
 
-nav button[aria-current='page'] {
+nav a[aria-current='page'] {
   text-decoration: underline;
+  font-weight: bold;
 }
 
 main {
   flex: 1;
   padding: 16px;
   overflow: auto;
+}
+
+.chip {
+  padding: 0 6px;
+  margin-right: 4px;
+  border-radius: 8px;
 }
