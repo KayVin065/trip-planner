@@ -1,0 +1,31 @@
+body {
+  margin: 0;
+}
+
+.layout {
+  display: flex;
+  height: 100vh;
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-right: 1px solid;
+}
+
+/* Pushes Profile Settings to the bottom of the sidebar */
+nav button:last-child {
+  margin-top: auto;
+}
+
+nav button[aria-current='page'] {
+  text-decoration: underline;
+}
+
+main {
+  flex: 1;
+  padding: 16px;
+  overflow: auto;
+}
