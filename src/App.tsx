@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useMatch, useOutletContext, useParams } from 'react-router'
 import './App.css'
+import ItineraryPage from './pages/ItineraryPage'
+import OverviewPage from './pages/OverviewPage'
 import TripsPage, { type Ctx } from './pages/TripsPage'
 import { useData } from './store'
 
@@ -37,22 +39,6 @@ function Layout({ ctx }: { ctx: Ctx }) {
   )
 }
 
-function OverviewPage() {
-  const { data } = useOutletContext<Ctx>()
-  const { tripId } = useParams()
-  const trip = data.trips.find((t) => t.id === tripId)
-  if (!trip) return <Navigate to="/" replace />
-  const labels = data.labels.filter((l) => trip.labelIds.includes(l.id))
-  return (
-    <>
-      <h1>{trip.name}</h1>
-      <p>{trip.startDate} to {trip.endDate}</p>
-      <p>{labels.map((l) => <span key={l.id} className="chip" style={{ background: l.color }}>{l.name}</span>)}</p>
-      <p>Overview - WIP</p>
-    </>
-  )
-}
-
 function SectionPage() {
   const { data } = useOutletContext<Ctx>()
   const { tripId, section = '' } = useParams()
@@ -69,6 +55,7 @@ function App() {
         <Route element={<Layout ctx={{ data, setData }} />}>
           <Route index element={<TripsPage />} />
           <Route path="trips/:tripId" element={<OverviewPage />} />
+          <Route path="trips/:tripId/itinerary" element={<ItineraryPage />} />
           <Route path="trips/:tripId/:section" element={<SectionPage />} />
           <Route path="profile" element={<h1>Profile Settings - WIP</h1>} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -33,6 +33,18 @@ main {
 
 .chip {
   padding: 0 6px;
-  margin-right: 4px;
+  margin: 0 4px;
   border-radius: 8px;
+}
+
+.chip.travel {
+  background: #cfe3ff;
+}
+
+.chip.lodging {
+  background: #ffe6b3;
+}
+
+textarea {
+  vertical-align: top;
 }

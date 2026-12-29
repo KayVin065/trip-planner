@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useOutletContext } from 'react-router'
-import { labelError, tripError, type Data } from '../store'
+import { labelError, today, tripError, type Data } from '../store'
+import TripFields, { readTripFields } from './TripFields'
 
 export type Ctx = { data: Data; setData: (update: (d: Data) => Data) => void }
 
-const today = new Date().toISOString().slice(0, 10)
+const blank = { name: '', startDate: today(), endDate: today(), labelIds: [] }
 
 export default function TripsPage() {
   const { data, setData } = useOutletContext<Ctx>()
@@ -14,13 +15,7 @@ export default function TripsPage() {
   function addTrip(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
-    const f = new FormData(form)
-    const trip = {
-      name: String(f.get('name')),
-      startDate: String(f.get('startDate')),
-      endDate: String(f.get('endDate')),
-      labelIds: f.getAll('labelIds').map(String),
-    }
+    const trip = readTripFields(form)
     const err = tripError(trip)
     setTripMsg(err)
     if (err) return
@@ -29,8 +24,8 @@ export default function TripsPage() {
   }
 
   function deleteTrip(id: string, name: string) {
-    if (!confirm(`Delete trip "${name}"?`)) return
-    setData((d) => ({ ...d, trips: d.trips.filter((t) => t.id !== id) }))
+    if (!confirm(`Delete trip "${name}" and its itinerary?`)) return
+    setData((d) => ({ ...d, trips: d.trips.filter((t) => t.id !== id), items: d.items.filter((i) => i.tripId !== id) }))
   }
 
   function addLabel(e: FormEvent<HTMLFormElement>) {
@@ -48,6 +43,7 @@ export default function TripsPage() {
   function deleteLabel(id: string, name: string) {
     if (!confirm(`Delete label "${name}"? It will be removed from every trip.`)) return
     setData((d) => ({
+      ...d,
       labels: d.labels.filter((l) => l.id !== id),
       trips: d.trips.map((t) => ({ ...t, labelIds: t.labelIds.filter((x) => x !== id) })),
     }))
@@ -74,19 +70,7 @@ export default function TripsPage() {
 
       <h2>New trip</h2>
       <form onSubmit={addTrip}>
-        <label>Name <input name="name" /></label>{' '}
-        <label>Start <input name="startDate" type="date" defaultValue={today} /></label>{' '}
-        <label>End <input name="endDate" type="date" defaultValue={today} /></label>
-        <fieldset>
-          <legend>Labels</legend>
-          {data.labels.length === 0 && <span>No labels yet.</span>}
-          {data.labels.map((l) => (
-            <label key={l.id}>
-              <input type="checkbox" name="labelIds" value={l.id} />
-              <span className="chip" style={{ background: l.color }}>{l.name}</span>
-            </label>
-          ))}
-        </fieldset>
+        <TripFields labels={data.labels} trip={blank} />
         <button type="submit">Create trip</button>
         {tripMsg && <p role="alert">{tripMsg}</p>}
       </form>

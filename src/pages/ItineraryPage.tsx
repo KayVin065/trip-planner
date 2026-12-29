@@ -1,0 +1,178 @@
+import { useState, type FormEvent } from 'react'
+import { Navigate, useOutletContext, useParams } from 'react-router'
+import { toIcs } from '../ics'
+import { byDateTime, eachDay, itemEnd, itemError, type ItemKind, type ItineraryItem, type Trip } from '../store'
+import { fmtDay } from './TripFields'
+import type { Ctx } from './TripsPage'
+
+const kinds: ItemKind[] = ['activity', 'travel', 'lodging']
+
+function ItemForm({ trip, item, onSave, onCancel }: {
+  trip: Trip
+  item?: ItineraryItem
+  onSave: (item: Omit<ItineraryItem, 'id' | 'tripId'>) => void
+  onCancel?: () => void
+}) {
+  const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'activity')
+  const [msg, setMsg] = useState<string | null>(null)
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const f = new FormData(form)
+    const str = (k: string) => String(f.get(k) ?? '').trim() || undefined
+    const draft = {
+      kind,
+      title: String(f.get('title')),
+      date: String(f.get('date')),
+      startTime: kind === 'lodging' ? undefined : str('startTime'),
+      endTime: kind === 'lodging' ? undefined : str('endTime'),
+      nights: kind === 'lodging' ? Number(f.get('nights')) : undefined,
+      location: str('location'),
+      confirmation: str('confirmation'),
+      link: str('link'),
+      notes: str('notes'),
+    }
+    const err = itemError(draft, trip)
+    setMsg(err)
+    if (err) return
+    onSave(draft)
+    if (!item) {
+      form.reset()
+      setKind('activity')
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <label>Type{' '}
+        <select name="kind" value={kind} onChange={(e) => setKind(e.target.value as ItemKind)}>
+          {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+      </label>{' '}
+      <label>Title <input name="title" defaultValue={item?.title} /></label>{' '}
+      <label>{kind === 'lodging' ? 'Check-in' : 'Date'}{' '}
+        <input name="date" type="date" min={trip.startDate} max={trip.endDate} defaultValue={item?.date ?? trip.startDate} />
+      </label>{' '}
+      {kind === 'lodging' ? (
+        <label>Nights <input name="nights" type="number" min="1" step="1" defaultValue={item?.nights ?? 1} /></label>
+      ) : (
+        <>
+          <label>Start <input name="startTime" type="time" defaultValue={item?.startTime} /></label>{' '}
+          <label>End <input name="endTime" type="time" defaultValue={item?.endTime} /></label>
+        </>
+      )}
+      <br />
+      <label>Location <input name="location" defaultValue={item?.location} /></label>{' '}
+      <label>Confirmation # <input name="confirmation" defaultValue={item?.confirmation} /></label>{' '}
+      <label>Link <input name="link" type="url" defaultValue={item?.link} /></label>
+      <br />
+      <label>Notes <textarea name="notes" defaultValue={item?.notes} /></label>
+      <br />
+      <button type="submit">{item ? 'Save' : 'Add item'}</button>{' '}
+      {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
+      {msg && <p role="alert">{msg}</p>}
+    </form>
+  )
+}
+
+function Item({ item, onEdit, onDelete }: { item: ItineraryItem; onEdit: () => void; onDelete: () => void }) {
+  return (
+    <li>
+      <strong>{item.title}</strong>
+      {item.kind === 'travel' && <span className="chip travel">Travel</span>}
+      {item.kind === 'lodging' && <span className="chip lodging">Lodging, {item.nights} night{item.nights === 1 ? '' : 's'}</span>}
+      {item.startTime && <> {item.startTime}{item.endTime && ` to ${item.endTime}`}</>}
+      {item.location && <> at {item.location}</>}
+      {item.confirmation && <> (confirmation {item.confirmation})</>}
+      {item.link && <> <a href={item.link} target="_blank" rel="noreferrer">Booking link</a></>}
+      {item.notes && <p>{item.notes}</p>}
+      <button type="button" onClick={onEdit}>Edit</button>{' '}
+      <button type="button" onClick={onDelete}>Delete</button>
+    </li>
+  )
+}
+
+export default function ItineraryPage() {
+  const { data, setData } = useOutletContext<Ctx>()
+  const { tripId } = useParams()
+  const [view, setView] = useState<'glance' | 'day'>('glance')
+  const [dayIndex, setDayIndex] = useState(0)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const trip = data.trips.find((t) => t.id === tripId)
+  if (!trip) return <Navigate to="/" replace />
+
+  const items = data.items.filter((i) => i.tripId === trip.id).sort(byDateTime)
+  const days = eachDay(trip.startDate, trip.endDate)
+  const shownDays = view === 'glance' ? days : [days[Math.min(dayIndex, days.length - 1)]]
+
+  const add = (draft: Omit<ItineraryItem, 'id' | 'tripId'>) =>
+    setData((d) => ({ ...d, items: [...d.items, { ...draft, id: crypto.randomUUID(), tripId: trip.id }] }))
+  const update = (id: string, draft: Omit<ItineraryItem, 'id' | 'tripId'>) => {
+    setData((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...draft } : i)) }))
+    setEditingId(null)
+  }
+  const remove = (item: ItineraryItem) => {
+    if (!confirm(`Delete "${item.title}"?`)) return
+    setData((d) => ({ ...d, items: d.items.filter((i) => i.id !== item.id) }))
+  }
+
+  function download() {
+    const blob = new Blob([toIcs(trip!, items)], { type: 'text/calendar' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${trip!.name}.ics`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  return (
+    <>
+      <h1>Itinerary</h1>
+      <p>
+        <button type="button" disabled={view === 'glance'} onClick={() => setView('glance')}>At a glance</button>{' '}
+        <button type="button" disabled={view === 'day'} onClick={() => setView('day')}>Day by day</button>{' '}
+        <button type="button" disabled={items.length === 0} onClick={download}>Download calendar (.ics)</button>
+      </p>
+      {view === 'day' && (
+        <p>
+          <button type="button" disabled={dayIndex === 0} onClick={() => setDayIndex(dayIndex - 1)}>Previous day</button>{' '}
+          Day {dayIndex + 1} of {days.length}{' '}
+          <button type="button" disabled={dayIndex >= days.length - 1} onClick={() => setDayIndex(dayIndex + 1)}>Next day</button>
+        </p>
+      )}
+
+      {shownDays.map((day) => {
+        const todays = items.filter((i) => i.date === day)
+        // lodging checked in earlier that is still occupied tonight
+        const staying = items.filter((i) => i.kind === 'lodging' && i.date < day && day < itemEnd(i))
+        const checkouts = items.filter((i) => i.kind === 'lodging' && itemEnd(i) === day)
+        return (
+          <section key={day}>
+            <h3>{fmtDay(day)}</h3>
+            {staying.map((i) => {
+              const night = Math.round((Date.parse(day) - Date.parse(i.date)) / 86400000) + 1
+              return <p key={i.id}>Staying at {i.title} (night {night} of {i.nights})</p>
+            })}
+            {todays.length + staying.length + checkouts.length === 0 && <p>Nothing planned.</p>}
+            <ul>
+              {todays.map((i) =>
+                editingId === i.id ? (
+                  <li key={i.id}>
+                    <ItemForm trip={trip} item={i} onSave={(draft) => update(i.id, draft)} onCancel={() => setEditingId(null)} />
+                  </li>
+                ) : (
+                  <Item key={i.id} item={i} onEdit={() => setEditingId(i.id)} onDelete={() => remove(i)} />
+                ),
+              )}
+            </ul>
+            {checkouts.length > 0 && <p>Check-out: {checkouts.map((i) => i.title).join(', ')}</p>}
+          </section>
+        )
+      })}
+
+      <h2>Add item</h2>
+      <ItemForm trip={trip} onSave={add} />
+    </>
+  )
+}
