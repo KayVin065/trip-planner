@@ -1,27 +1,30 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useOutletContext, useParams } from 'react-router'
+import type { Ctx } from '../App'
+import * as db from '../db'
 import { toIcs } from '../ics'
 import { byDateTime, eachDay, itemEnd, itemError, type ItemKind, type ItineraryItem, type Trip } from '../store'
 import { fmtDay } from './TripFields'
-import type { Ctx } from './TripsPage'
 
 const kinds: ItemKind[] = ['activity', 'travel', 'lodging']
+
+type Draft = Omit<ItineraryItem, 'id' | 'tripId'>
 
 function ItemForm({ trip, item, onSave, onCancel }: {
   trip: Trip
   item?: ItineraryItem
-  onSave: (item: Omit<ItineraryItem, 'id' | 'tripId'>) => void
+  onSave: (draft: Draft) => Promise<string | null>
   onCancel?: () => void
 }) {
   const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'activity')
   const [msg, setMsg] = useState<string | null>(null)
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     const f = new FormData(form)
     const str = (k: string) => String(f.get(k) ?? '').trim() || undefined
-    const draft = {
+    const draft: Draft = {
       kind,
       title: String(f.get('title')),
       date: String(f.get('date')),
@@ -33,10 +36,9 @@ function ItemForm({ trip, item, onSave, onCancel }: {
       link: str('link'),
       notes: str('notes'),
     }
-    const err = itemError(draft, trip)
+    const err = itemError(draft, trip) ?? (await onSave(draft))
     setMsg(err)
     if (err) return
-    onSave(draft)
     if (!item) {
       form.reset()
       setKind('activity')
@@ -94,11 +96,12 @@ function Item({ item, onEdit, onDelete }: { item: ItineraryItem; onEdit: () => v
 }
 
 export default function ItineraryPage() {
-  const { data, setData } = useOutletContext<Ctx>()
+  const { data, run } = useOutletContext<Ctx>()
   const { tripId } = useParams()
   const [view, setView] = useState<'glance' | 'day'>('glance')
   const [dayIndex, setDayIndex] = useState(0)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
   const trip = data.trips.find((t) => t.id === tripId)
   if (!trip) return <Navigate to="/" replace />
 
@@ -106,15 +109,15 @@ export default function ItineraryPage() {
   const days = eachDay(trip.startDate, trip.endDate)
   const shownDays = view === 'glance' ? days : [days[Math.min(dayIndex, days.length - 1)]]
 
-  const add = (draft: Omit<ItineraryItem, 'id' | 'tripId'>) =>
-    setData((d) => ({ ...d, items: [...d.items, { ...draft, id: crypto.randomUUID(), tripId: trip.id }] }))
-  const update = (id: string, draft: Omit<ItineraryItem, 'id' | 'tripId'>) => {
-    setData((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...draft } : i)) }))
-    setEditingId(null)
+  const add = (draft: Draft) => run(() => db.addItem(trip.id, draft))
+  const update = async (id: string, draft: Draft) => {
+    const err = await run(() => db.updateItem(id, draft))
+    if (!err) setEditingId(null)
+    return err
   }
-  const remove = (item: ItineraryItem) => {
+  async function remove(item: ItineraryItem) {
     if (!confirm(`Delete "${item.title}"?`)) return
-    setData((d) => ({ ...d, items: d.items.filter((i) => i.id !== item.id) }))
+    setMsg(await run(() => db.deleteItem(item.id)))
   }
 
   function download() {
@@ -134,6 +137,7 @@ export default function ItineraryPage() {
         <button type="button" disabled={view === 'day'} onClick={() => setView('day')}>Day by day</button>{' '}
         <button type="button" disabled={items.length === 0} onClick={download}>Download calendar (.ics)</button>
       </p>
+      {msg && <p role="alert">{msg}</p>}
       {view === 'day' && (
         <p>
           <button type="button" disabled={dayIndex === 0} onClick={() => setDayIndex(dayIndex - 1)}>Previous day</button>{' '}

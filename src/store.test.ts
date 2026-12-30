@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { toIcs } from './ics'
 import { addDays, eachDay, itemError, labelError, tripError, type ItineraryItem, type Trip } from './store'
 
-const trip: Trip = { id: 't1', name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [] }
+const trip: Trip = { id: 't1', ownerId: 'u1', name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], inviteToken: 'tok' }
 const base = { name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [] }
 const item: ItineraryItem = { id: 'i1', tripId: 't1', kind: 'activity', title: 'Hike', date: '2027-04-25' }
 
@@ -25,7 +25,7 @@ test('tripError refuses to strand an item outside the new dates', () => {
 })
 
 test('labelError rejects blanks and duplicates', () => {
-  const existing = [{ id: '1', name: 'Road trip', color: '#ff0000' }]
+  const existing = [{ name: 'Road trip' }]
   expect(labelError({ name: 'Abroad', color: '#000000' }, existing)).toBeNull()
   expect(labelError({ name: '', color: '#000000' }, existing)).toMatch(/name/)
   expect(labelError({ name: 'road TRIP', color: '#000000' }, existing)).toMatch(/exists/)

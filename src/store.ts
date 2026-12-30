@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react'
-
-export type Label = { id: string; name: string; color: string }
+export type Label = { id: string; ownerId: string; name: string; color: string }
 
 export type Trip = {
   id: string
+  ownerId: string
   name: string
   startDate: string // YYYY-MM-DD
   endDate: string // YYYY-MM-DD
   labelIds: string[]
+  inviteToken: string
 }
+
+/** The fields a user fills in for a trip. */
+export type TripValues = Pick<Trip, 'name' | 'startDate' | 'endDate' | 'labelIds'>
+
+export type Traveler = { id: string; tripId: string; userId: string | null; name: string }
 
 export type ItemKind = 'activity' | 'travel' | 'lodging'
 
@@ -28,24 +33,24 @@ export type ItineraryItem = {
   link?: string
 }
 
-export type Data = { trips: Trip[]; labels: Label[]; items: ItineraryItem[] }
+export type Data = { trips: Trip[]; labels: Label[]; items: ItineraryItem[]; travelers: Traveler[] }
 
-const KEY = 'trip-planner'
-const empty: Data = { trips: [], labels: [], items: [] }
-
-// shortcut: localStorage only, move to Supabase in phase 3
-function load(): Data {
-  try {
-    return { ...empty, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
-  } catch {
-    return empty
-  }
+/** Shape of the pre-account data phases 1 and 2 kept in localStorage. */
+export type LocalData = {
+  trips: { id: string; name: string; startDate: string; endDate: string; labelIds: string[] }[]
+  labels: { id: string; name: string; color: string }[]
+  items: ItineraryItem[]
 }
 
-export function useData() {
-  const [data, setData] = useState(load)
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(data)), [data])
-  return [data, setData] as const
+export const LOCAL_KEY = 'trip-planner'
+
+export function loadLocal(): LocalData | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? 'null')
+    return d?.trips?.length ? { trips: d.trips, labels: d.labels ?? [], items: d.items ?? [] } : null
+  } catch {
+    return null
+  }
 }
 
 // Date math in UTC so DST never shifts a calendar day.
@@ -71,7 +76,7 @@ export function itemEnd(item: Pick<ItineraryItem, 'kind' | 'date' | 'nights'>): 
   return item.kind === 'lodging' ? addDays(item.date, item.nights ?? 1) : item.date
 }
 
-export function tripError(trip: Omit<Trip, 'id'>, items: ItineraryItem[] = []): string | null {
+export function tripError(trip: TripValues, items: ItineraryItem[] = []): string | null {
   if (!trip.name.trim()) return 'Trip name is required'
   if (!trip.startDate || !trip.endDate) return 'Start and end dates are required'
   // ISO dates compare correctly as strings
@@ -81,14 +86,14 @@ export function tripError(trip: Omit<Trip, 'id'>, items: ItineraryItem[] = []): 
   return null
 }
 
-export function labelError(label: Omit<Label, 'id'>, existing: Label[]): string | null {
+export function labelError(label: Pick<Label, 'name' | 'color'>, existing: Pick<Label, 'name'>[]): string | null {
   const name = label.name.trim()
   if (!name) return 'Label name is required'
   if (existing.some((l) => l.name.toLowerCase() === name.toLowerCase())) return 'That label already exists'
   return null
 }
 
-export function itemError(item: Omit<ItineraryItem, 'id' | 'tripId'>, trip: Trip): string | null {
+export function itemError(item: Omit<ItineraryItem, 'id' | 'tripId'>, trip: Pick<Trip, 'startDate' | 'endDate'>): string | null {
   if (!item.title.trim()) return 'Title is required'
   if (!item.date) return 'Date is required'
   if (item.date < trip.startDate || item.date > trip.endDate) return 'Date must be within the trip'

@@ -1,9 +1,18 @@
-import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useMatch, useOutletContext, useParams } from 'react-router'
+import type { Session } from '@supabase/supabase-js'
+import { useCallback, useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useMatch, useNavigate, useOutletContext, useParams } from 'react-router'
 import './App.css'
+import * as db from './db'
+import AuthPage from './pages/AuthPage'
 import ItineraryPage from './pages/ItineraryPage'
 import OverviewPage from './pages/OverviewPage'
-import TripsPage, { type Ctx } from './pages/TripsPage'
-import { useData } from './store'
+import ProfilePage from './pages/ProfilePage'
+import TripsPage from './pages/TripsPage'
+import type { Data } from './store'
+import { supabase } from './supabase'
+
+/** Pages get the loaded data plus `run`: do a db write, reload, and return an error message or null. */
+export type Ctx = { data: Data; session: Session; run: (op: () => Promise<unknown>) => Promise<string | null> }
 
 const sections = ['itinerary', 'budget', 'notes'] as const
 
@@ -47,22 +56,70 @@ function SectionPage() {
   return <h1>{titleCase(section)} - WIP</h1>
 }
 
-function App() {
-  const [data, setData] = useData()
+function JoinPage() {
+  const { run } = useOutletContext<Ctx>()
+  const { token = '' } = useParams()
+  const navigate = useNavigate()
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    let tripId = ''
+    run(async () => { tripId = await db.joinTrip(token) }).then((err) => (err ? setMsg(err) : navigate(`/trips/${tripId}`, { replace: true })))
+  }, [token, run, navigate])
+  return msg ? <p role="alert">{msg}</p> : <p>Joining trip...</p>
+}
+
+async function loadAllInto(setData: (d: Data) => void, setError: (e: string | null) => void) {
+  try {
+    setData(await db.loadAll())
+    setError(null)
+  } catch (e) {
+    setError(e instanceof Error ? e.message : String(e))
+  }
+}
+
+function SignedIn({ session }: { session: Session }) {
+  const [data, setData] = useState<Data | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const reload = useCallback(() => loadAllInto(setData, setError), [])
+  useEffect(() => { reload() }, [reload])
+  const run = useCallback(async (op: () => Promise<unknown>) => {
+    try {
+      await op()
+      await reload()
+      return null
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e)
+    }
+  }, [reload])
+
+  if (error) return <main><p role="alert">{error}</p><button type="button" onClick={reload}>Retry</button></main>
+  if (!data) return <main><p>Loading...</p></main>
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<Layout ctx={{ data, setData }} />}>
-          <Route index element={<TripsPage />} />
-          <Route path="trips/:tripId" element={<OverviewPage />} />
-          <Route path="trips/:tripId/itinerary" element={<ItineraryPage />} />
-          <Route path="trips/:tripId/:section" element={<SectionPage />} />
-          <Route path="profile" element={<h1>Profile Settings - WIP</h1>} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <Routes>
+      <Route element={<Layout ctx={{ data, session, run }} />}>
+        <Route index element={<TripsPage />} />
+        <Route path="trips/:tripId" element={<OverviewPage />} />
+        <Route path="trips/:tripId/itinerary" element={<ItineraryPage />} />
+        <Route path="trips/:tripId/:section" element={<SectionPage />} />
+        <Route path="join/:token" element={<JoinPage />} />
+        <Route path="profile" element={<ProfilePage session={session} />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   )
+}
+
+function App() {
+  // undefined while the stored session is being read, null when signed out
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  if (session === undefined) return <main><p>Loading...</p></main>
+  return <BrowserRouter>{session ? <SignedIn key={session.user.id} session={session} /> : <AuthPage />}</BrowserRouter>
 }
 
 export default App

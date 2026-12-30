@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useOutletContext, useParams } from 'react-router'
+import type { Ctx } from '../App'
+import * as db from '../db'
 import { byDateTime, today, tripError, type Trip } from '../store'
 import TripFields, { fmtDay, readTripFields } from './TripFields'
-import type { Ctx } from './TripsPage'
 
 function countdown(trip: Trip): string {
   const now = today()
@@ -13,25 +14,42 @@ function countdown(trip: Trip): string {
 }
 
 export default function OverviewPage() {
-  const { data, setData } = useOutletContext<Ctx>()
+  const { data, session, run } = useOutletContext<Ctx>()
   const { tripId } = useParams()
   const [editing, setEditing] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [guestMsg, setGuestMsg] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const trip = data.trips.find((t) => t.id === tripId)
   if (!trip) return <Navigate to="/" replace />
 
   const items = data.items.filter((i) => i.tripId === trip.id)
   const labels = data.labels.filter((l) => trip.labelIds.includes(l.id))
+  const travelers = data.travelers.filter((t) => t.tripId === trip.id)
   const upcoming = items.filter((i) => i.date >= today()).sort(byDateTime).slice(0, 3)
+  const inviteLink = `${location.origin}/join/${trip.inviteToken}`
+  const myLabels = data.labels.filter((l) => l.ownerId === session.user.id)
 
-  function save(e: FormEvent<HTMLFormElement>) {
+  async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const edited = readTripFields(e.currentTarget)
-    const err = tripError(edited, items)
+    const err = tripError(edited, items) ?? (await run(() => db.updateTrip(trip!.id, edited)))
     setMsg(err)
-    if (err) return
-    setData((d) => ({ ...d, trips: d.trips.map((t) => (t.id === trip!.id ? { ...t, ...edited } : t)) }))
-    setEditing(false)
+    if (!err) setEditing(false)
+  }
+
+  async function addGuest(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const name = String(new FormData(form).get('name')).trim()
+    const err = name ? await run(() => db.addGuest(trip!.id, name)) : 'Name is required'
+    setGuestMsg(err)
+    if (!err) form.reset()
+  }
+
+  async function removeTraveler(id: string, name: string) {
+    if (!confirm(`Remove ${name} from this trip?`)) return
+    setGuestMsg(await run(() => db.deleteTraveler(id)))
   }
 
   return (
@@ -43,14 +61,37 @@ export default function OverviewPage() {
 
       {editing ? (
         <form onSubmit={save}>
-          <TripFields labels={data.labels} trip={trip} />
+          <TripFields labels={myLabels} trip={trip} />
           <button type="submit">Save</button>{' '}
           <button type="button" onClick={() => { setEditing(false); setMsg(null) }}>Cancel</button>
           {msg && <p role="alert">{msg}</p>}
         </form>
       ) : (
-        <button type="button" onClick={() => setEditing(true)}>Edit trip</button>
+        <>
+          <button type="button" onClick={() => setEditing(true)}>Edit trip</button>
+          {msg && <p role="alert">{msg}</p>}
+        </>
       )}
+
+      <h2>Travelers</h2>
+      <ul>
+        {travelers.map((t) => (
+          <li key={t.id}>
+            {t.name}{t.userId ? '' : ' (guest)'}{t.userId === session.user.id ? ' (you)' : ' '}
+            {t.userId !== session.user.id && <button type="button" onClick={() => removeTraveler(t.id, t.name)}>Remove</button>}
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={addGuest}>
+        <label>Add a guest (no account needed) <input name="name" /></label>{' '}
+        <button type="submit">Add guest</button>
+        {guestMsg && <p role="alert">{guestMsg}</p>}
+      </form>
+      <p>
+        <label>Invite link <input readOnly value={inviteLink} size={50} onFocus={(e) => e.currentTarget.select()} /></label>{' '}
+        <button type="button" onClick={() => navigator.clipboard.writeText(inviteLink).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy'}</button>
+        <br />Anyone with this link can join the trip after signing in.
+      </p>
 
       <h2>Coming up</h2>
       {upcoming.length === 0 && <p>Nothing scheduled yet. <Link to={`/trips/${trip.id}/itinerary`}>Plan the itinerary</Link>.</p>}

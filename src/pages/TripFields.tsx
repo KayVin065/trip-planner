@@ -1,7 +1,7 @@
-import type { Label, Trip } from '../store'
+import type { Label, TripValues } from '../store'
 
 /** The shared name/date/label inputs of the create and edit trip forms. Read them with FormData. */
-export default function TripFields({ labels, trip }: { labels: Label[]; trip: Omit<Trip, 'id'> }) {
+export default function TripFields({ labels, trip }: { labels: Label[]; trip: TripValues }) {
   return (
     <>
       <label>Name <input name="name" defaultValue={trip.name} /></label>{' '}
@@ -21,7 +21,7 @@ export default function TripFields({ labels, trip }: { labels: Label[]; trip: Om
   )
 }
 
-export function readTripFields(form: HTMLFormElement): Omit<Trip, 'id'> {
+export function readTripFields(form: HTMLFormElement): TripValues {
   const f = new FormData(form)
   return {
     name: String(f.get('name')),
