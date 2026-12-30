@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { toIcs } from './ics'
-import { addDays, eachDay, itemError, labelError, tripError, type ItineraryItem, type Trip } from './store'
+import { addDays, eachDay, itemError, labelError, packingError, tripError, type ItineraryItem, type Trip } from './store'
 
 const trip: Trip = { id: 't1', ownerId: 'u1', name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], inviteToken: 'tok', preferredBudget: null, maxBudget: null }
 const base = { name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], preferredBudget: null, maxBudget: null }
@@ -31,6 +31,13 @@ test('labelError rejects blanks and duplicates', () => {
   expect(labelError({ name: 'Abroad', color: '#000000' }, existing)).toBeNull()
   expect(labelError({ name: '', color: '#000000' }, existing)).toMatch(/name/)
   expect(labelError({ name: 'road TRIP', color: '#000000' }, existing)).toMatch(/exists/)
+})
+
+test('packingError checks name and quantity', () => {
+  expect(packingError({ name: 'Tent', quantity: 1, travelerId: null })).toBeNull()
+  expect(packingError({ name: ' ', quantity: 1, travelerId: null })).toMatch(/name/)
+  expect(packingError({ name: 'Socks', quantity: 0, travelerId: null })).toMatch(/Quantity/)
+  expect(packingError({ name: 'Socks', quantity: 1.5, travelerId: null })).toMatch(/Quantity/)
 })
 
 test('date helpers cross month ends and DST', () => {

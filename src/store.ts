@@ -58,6 +58,18 @@ export type ExpenseValues = Omit<Expense, 'id' | 'tripId' | 'receiptPath'>
 /** A payment between travelers to settle up, recorded by hand. */
 export type Settlement = { id: string; tripId: string; from: string; to: string; amount: number }
 
+export type PackingItem = {
+  id: string
+  tripId: string
+  ownerUserId: string | null // null = shared group list, else that person's private list
+  travelerId: string | null // who is bringing it (shared list only)
+  name: string
+  quantity: number
+  packed: boolean
+}
+
+export type PackingValues = Pick<PackingItem, 'name' | 'quantity' | 'travelerId'>
+
 export type Data = {
   trips: Trip[]
   labels: Label[]
@@ -65,6 +77,7 @@ export type Data = {
   travelers: Traveler[]
   expenses: Expense[]
   settlements: Settlement[]
+  packing: PackingItem[]
 }
 
 /** Shape of the pre-account data phases 1 and 2 kept in localStorage. */
@@ -135,6 +148,12 @@ export function itemError(item: Omit<ItineraryItem, 'id' | 'tripId'>, trip: Pick
     if (itemEnd(item) > trip.endDate) return 'Check-out would be after the trip ends'
   }
   if (item.link && !/^https?:\/\//.test(item.link)) return 'Link must start with http:// or https://'
+  return null
+}
+
+export function packingError(p: PackingValues): string | null {
+  if (!p.name.trim()) return 'Item name is required'
+  if (!Number.isInteger(p.quantity) || p.quantity < 1) return 'Quantity must be a whole number of at least 1'
   return null
 }
 

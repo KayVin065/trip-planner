@@ -7,6 +7,7 @@ import AuthPage from './pages/AuthPage'
 import BudgetPage from './pages/BudgetPage'
 import ItineraryPage from './pages/ItineraryPage'
 import OverviewPage from './pages/OverviewPage'
+import PackingPage from './pages/PackingPage'
 import ProfilePage from './pages/ProfilePage'
 import TripsPage from './pages/TripsPage'
 import type { Data } from './store'
@@ -15,7 +16,7 @@ import { supabase } from './supabase'
 /** Pages get the loaded data plus `run`: do a db write, reload, and return an error message or null. */
 export type Ctx = { data: Data; session: Session; run: (op: () => Promise<unknown>) => Promise<string | null> }
 
-const sections = ['itinerary', 'budget', 'notes'] as const
+const sections = ['itinerary', 'budget', 'packing', 'notes'] as const
 
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 
@@ -102,6 +103,7 @@ function SignedIn({ session }: { session: Session }) {
         <Route path="trips/:tripId" element={<OverviewPage />} />
         <Route path="trips/:tripId/itinerary" element={<ItineraryPage />} />
         <Route path="trips/:tripId/budget" element={<BudgetPage />} />
+        <Route path="trips/:tripId/packing" element={<PackingPage />} />
         <Route path="trips/:tripId/:section" element={<SectionPage />} />
         <Route path="join/:token" element={<JoinPage />} />
         <Route path="profile" element={<ProfilePage />} />
