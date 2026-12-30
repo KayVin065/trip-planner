@@ -38,6 +38,14 @@ test('balances and settleUp net out payers, sharers and recorded payments', () =
   expect(settleUp(after)).toEqual([{ from: 'c', to: 'a', amount: 30 }])
 })
 
+test('planned (unpaid) expenses count toward the budget but not settle-up', () => {
+  const planned = exp({ id: 'h', title: 'Hotel', amount: 200, paid: false, paidBy: null, shares: [] })
+  expect(summary([planned]).remaining).toBe(200)
+  expect([...balances([planned], [], travelers).values()]).toEqual([0, 0, 0])
+  expect(expenseError(planned)).toBeNull()
+  expect(expenseError({ ...planned, paid: true })).toMatch(/who paid/)
+})
+
 test('settleUp handles a debtor who owes two people', () => {
   const b = new Map([['a', 40], ['b', 20], ['c', -60]])
   expect(settleUp(b)).toEqual([{ from: 'c', to: 'a', amount: 40 }, { from: 'c', to: 'b', amount: 20 }])

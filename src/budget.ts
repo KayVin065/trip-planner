@@ -24,12 +24,12 @@ export function summary(expenses: Expense[]) {
   return { total: sum(priced), unpriced: expenses.length - priced.length, paid: sum(priced.filter((e) => e.paid)), remaining: sum(priced.filter((e) => !e.paid)) }
 }
 
-/** Net position per traveler: positive is owed money, negative owes money. */
+/** Net position per traveler: positive is owed money, negative owes money. Only paid expenses count; planned ones have no payer yet. */
 export function balances(expenses: Expense[], settlements: Settlement[], travelers: Traveler[]): Map<string, number> {
   const b = new Map(travelers.map((t) => [t.id, 0]))
   const add = (id: string, amt: number) => b.set(id, cents((b.get(id) ?? 0) + amt))
   for (const e of expenses) {
-    if (e.amount == null) continue
+    if (e.amount == null || !e.paid) continue
     if (e.paidBy) add(e.paidBy, e.amount)
     for (const [id, amt] of shareAmounts(e)) add(id, -amt)
   }
@@ -66,9 +66,9 @@ export function expenseError(e: ExpenseValues): string | null {
   if (!e.title.trim()) return 'Title is required'
   if (e.amount != null && !(Number.isFinite(e.amount) && e.amount >= 0)) return 'Amount must be a number of at least 0'
   if (e.amount == null) return null
-  if (!e.paidBy) return 'Pick who paid'
-  if (e.shares.length === 0) return 'Pick at least one person to split among'
-  if (e.split === 'custom') {
+  if (e.paid && !e.paidBy) return 'Pick who paid'
+  if (e.paid && e.shares.length === 0) return 'Pick at least one person to split among'
+  if (e.split === 'custom' && e.shares.length > 0) {
     if (e.shares.some((s) => s.amount == null || s.amount < 0)) return 'Every custom share needs an amount of at least 0'
     const sum = cents(e.shares.reduce((n, s) => n + (s.amount ?? 0), 0))
     if (sum !== cents(e.amount)) return `Custom shares add up to ${fmtMoney(sum)}, not ${fmtMoney(e.amount)}`

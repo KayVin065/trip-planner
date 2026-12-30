@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useOutletContext, useParams } from 'react-router'
 import type { Ctx } from '../App'
-import { balances, expenseError, fmtMoney, settleUp, shareAmounts, summary, venmoLink } from '../budget'
+import { balances, budgetCapsError, expenseError, fmtMoney, settleUp, shareAmounts, summary, venmoLink } from '../budget'
 import * as db from '../db'
 import type { Expense, ExpenseValues, Traveler } from '../store'
 import { numOrNull } from './TripFields'
@@ -56,7 +56,8 @@ function ExpenseForm({ travelers, expense, onSave, onCancel }: {
           {travelers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </label>{' '}
-      <label><input name="paid" type="checkbox" defaultChecked={expense?.paid ?? false} /> Paid to vendor</label>
+      <label><input name="paid" type="checkbox" defaultChecked={expense?.paid ?? false} /> Already paid</label>
+      <br /><small>Leave unchecked for something you plan to buy; it counts toward the budget but not toward settling up. Tick it (and pick who paid) once the money is spent.</small>
       <fieldset>
         <legend>
           Split{' '}
@@ -89,6 +90,7 @@ export default function BudgetPage() {
   const { tripId } = useParams()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [budgetMsg, setBudgetMsg] = useState<string | null>(null)
   const trip = data.trips.find((t) => t.id === tripId)
   if (!trip) return <Navigate to="/" replace />
 
@@ -100,6 +102,14 @@ export default function BudgetPage() {
   const sums = summary(expenses)
   const owed = balances(expenses, settlements, travelers)
   const payments = settleUp(owed)
+
+  async function saveBudget(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    const caps = { preferredBudget: numOrNull(f.get('preferredBudget')), maxBudget: numOrNull(f.get('maxBudget')) }
+    const err = budgetCapsError(caps) ?? (await run(() => db.updateTrip(trip!.id, { ...trip!, ...caps })))
+    setBudgetMsg(err ?? 'Saved')
+  }
 
   async function remove(e: Expense) {
     if (!confirm(`Delete "${e.title}"?`)) return
@@ -118,13 +128,26 @@ export default function BudgetPage() {
       <h1>Budget</h1>
       <p>
         Known trip total <strong>{fmtMoney(sums.total)}</strong>{sums.unpriced > 0 && ` (${sums.unpriced} unpriced)`} |
-        Paid to vendors <strong>{fmtMoney(sums.paid)}</strong> | Remaining <strong>{fmtMoney(sums.remaining)}</strong>
-        {trip.preferredBudget != null && <> | Preferred {fmtMoney(trip.preferredBudget)}</>}
-        {trip.maxBudget != null && <> | Maximum {fmtMoney(trip.maxBudget)}</>}
-        {trip.maxBudget != null && sums.total > trip.maxBudget && <strong> Over the maximum!</strong>}
+        Paid so far <strong>{fmtMoney(sums.paid)}</strong> | Planned, not yet paid <strong>{fmtMoney(sums.remaining)}</strong>
         {travelers.length > 0 && <> | Per person {fmtMoney(sums.total / travelers.length)}</>}
       </p>
       {msg && <p role="alert">{msg}</p>}
+
+      <h2>Trip budget</h2>
+      <p>
+        {trip.preferredBudget == null && trip.maxBudget == null ? 'No budget set yet.' : (
+          <>
+            {trip.preferredBudget != null && <>Preferred {fmtMoney(trip.preferredBudget)}, <strong>{sums.total <= trip.preferredBudget ? `${fmtMoney(trip.preferredBudget - sums.total)} left` : `${fmtMoney(sums.total - trip.preferredBudget)} over`}</strong>. </>}
+            {trip.maxBudget != null && <>Maximum {fmtMoney(trip.maxBudget)}{sums.total > trip.maxBudget && <strong>, over by {fmtMoney(sums.total - trip.maxBudget)}!</strong>}.</>}
+          </>
+        )}
+      </p>
+      <form onSubmit={saveBudget}>
+        <label>Preferred group budget $ <input name="preferredBudget" type="number" min="0" step="0.01" defaultValue={trip.preferredBudget ?? ''} /></label>{' '}
+        <label>Maximum $ <input name="maxBudget" type="number" min="0" step="0.01" defaultValue={trip.maxBudget ?? ''} /></label>{' '}
+        <button type="submit">Save budget</button>
+        {budgetMsg && <p role={budgetMsg === 'Saved' ? 'status' : 'alert'}>{budgetMsg}</p>}
+      </form>
 
       <h2>Expenses</h2>
       {expenses.length === 0 && <p>No expenses yet.</p>}
@@ -140,8 +163,8 @@ export default function BudgetPage() {
               <strong>{e.title}</strong> {e.amount == null ? 'unpriced' : fmtMoney(e.amount)}
               {e.date && ` on ${e.date}`}
               {e.paidBy && `, paid by ${name(e.paidBy)}`}
-              {e.amount != null && (e.paid ? ' (paid)' : ' (not yet paid)')}
-              {e.amount != null && <> | split: {[...shareAmounts(e)].map(([id, amt]) => `${name(id)} ${fmtMoney(amt)}`).join(', ')}</>}
+              {e.amount != null && (e.paid ? ' (paid)' : ' (planned, not yet paid)')}
+              {e.amount != null && e.shares.length > 0 && <> | split: {[...shareAmounts(e)].map(([id, amt]) => `${name(id)} ${fmtMoney(amt)}`).join(', ')}</>}
               {e.note && <> | {e.note}</>}{' '}
               {e.receiptPath && <button type="button" onClick={() => viewReceipt(e.receiptPath!)}>Receipt</button>}{' '}
               <button type="button" onClick={() => setEditingId(e.id)}>Edit</button>{' '}
