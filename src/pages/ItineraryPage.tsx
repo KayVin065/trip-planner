@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useOutletContext, useParams } from 'react-router'
+import { Navigate, useLocation, useOutletContext, useParams } from 'react-router'
 import type { Ctx } from '../App'
+import type { ItineraryPrefill } from './ResearchPage'
 import * as db from '../db'
 import { toIcs } from '../ics'
 import { byDateTime, eachDay, itemEnd, itemError, type ItemKind, type ItineraryItem, type Trip } from '../store'
@@ -10,9 +11,10 @@ const kinds: ItemKind[] = ['activity', 'travel', 'lodging']
 
 type Draft = Omit<ItineraryItem, 'id' | 'tripId'>
 
-function ItemForm({ trip, item, onSave, onCancel }: {
+function ItemForm({ trip, item, prefill, onSave, onCancel }: {
   trip: Trip
   item?: ItineraryItem
+  prefill?: ItineraryPrefill // from "Add to itinerary" on the Research page
   onSave: (draft: Draft) => Promise<string | null>
   onCancel?: () => void
 }) {
@@ -52,7 +54,7 @@ function ItemForm({ trip, item, onSave, onCancel }: {
           {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
       </label>{' '}
-      <label>Title <input name="title" defaultValue={item?.title} /></label>{' '}
+      <label>Title <input name="title" defaultValue={item?.title ?? prefill?.title} /></label>{' '}
       <label>{kind === 'lodging' ? 'Check-in' : 'Date'}{' '}
         <input name="date" type="date" min={trip.startDate} max={trip.endDate} defaultValue={item?.date ?? trip.startDate} />
       </label>{' '}
@@ -65,9 +67,9 @@ function ItemForm({ trip, item, onSave, onCancel }: {
         </>
       )}
       <br />
-      <label>Location <input name="location" defaultValue={item?.location} /></label>{' '}
+      <label>Location <input name="location" defaultValue={item?.location ?? prefill?.location} /></label>{' '}
       <label>Confirmation # <input name="confirmation" defaultValue={item?.confirmation} /></label>{' '}
-      <label>Link <input name="link" type="url" defaultValue={item?.link} /></label>
+      <label>Link <input name="link" type="url" defaultValue={item?.link ?? prefill?.link} /></label>
       <br />
       <label>Notes <textarea name="notes" defaultValue={item?.notes} /></label>
       <br />
@@ -102,6 +104,7 @@ export default function ItineraryPage() {
   const [dayIndex, setDayIndex] = useState(0)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const prefill = (useLocation().state ?? undefined) as ItineraryPrefill | undefined
   const trip = data.trips.find((t) => t.id === tripId)
   if (!trip) return <Navigate to="/" replace />
 
@@ -176,7 +179,8 @@ export default function ItineraryPage() {
       })}
 
       <h2>Add item</h2>
-      <ItemForm trip={trip} onSave={add} />
+      {prefill && <p>Filled in from Research: {prefill.title}</p>}
+      <ItemForm key={prefill?.title} trip={trip} prefill={prefill} onSave={add} />
     </>
   )
 }

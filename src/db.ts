@@ -1,4 +1,4 @@
-import type { Data, Expense, ExpenseValues, ItineraryItem, Label, LocalData, PackingItem, PackingValues, Settlement, Traveler, Trip, TripValues } from './store'
+import type { Data, Expense, ExpenseValues, ItineraryItem, Label, LocalData, PackingItem, PackingValues, SavedPlace, Settlement, Traveler, Trip, TripValues } from './store'
 import { supabase } from './supabase'
 
 type TripRow = {
@@ -18,6 +18,8 @@ type ExpenseRow = {
   expense_shares: { traveler_id: string; amount: number | string | null }[]
 }
 type SettlementRow = { id: string; trip_id: string; from_traveler: string; to_traveler: string; amount: number | string }
+type PlaceRow = { id: string; trip_id: string; kind: SavedPlace['kind']; name: string; url: string | null; external_id: string | null; note: string | null }
+const toPlace = (r: PlaceRow): SavedPlace => ({ id: r.id, tripId: r.trip_id, kind: r.kind, name: r.name, url: r.url, externalId: r.external_id, note: r.note })
 type PackingRow = { id: string; trip_id: string; owner_user_id: string | null; traveler_id: string | null; name: string; quantity: number; packed: boolean }
 
 type NewItem = Omit<ItineraryItem, 'id' | 'tripId'>
@@ -67,7 +69,7 @@ function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
 }
 
 export async function loadAll(): Promise<Data> {
-  const [trips, labels, items, travelers, expenses, settlements, packing] = await Promise.all([
+  const [trips, labels, items, travelers, expenses, settlements, packing, places] = await Promise.all([
     supabase.from('trips').select('*').order('start_date'),
     supabase.from('labels').select('*').order('name'),
     supabase.from('itinerary_items').select('*'),
@@ -75,6 +77,7 @@ export async function loadAll(): Promise<Data> {
     supabase.from('expenses').select('*, expense_shares(traveler_id, amount)').order('date', { nullsFirst: false }).order('created_at'),
     supabase.from('settlements').select('*').order('created_at'),
     supabase.from('packing_items').select('*').order('created_at'),
+    supabase.from('saved_places').select('*').order('created_at'),
   ])
   return {
     trips: ok<TripRow[]>(trips).map(toTrip),
@@ -84,8 +87,13 @@ export async function loadAll(): Promise<Data> {
     expenses: ok<ExpenseRow[]>(expenses).map(toExpense),
     settlements: ok<SettlementRow[]>(settlements).map(toSettlement),
     packing: ok<PackingRow[]>(packing).map(toPacking),
+    places: ok<PlaceRow[]>(places).map(toPlace),
   }
 }
+
+export const addPlace = async (tripId: string, p: Omit<SavedPlace, 'id' | 'tripId'>) =>
+  ok(await supabase.from('saved_places').insert({ trip_id: tripId, kind: p.kind, name: p.name, url: p.url, external_id: p.externalId, note: p.note }))
+export const deletePlace = async (id: string) => ok(await supabase.from('saved_places').delete().eq('id', id))
 
 /** ownerUserId null adds to the shared list; a user id adds to that person's private list. */
 export const addPackingItem = async (tripId: string, ownerUserId: string | null, p: PackingValues) =>

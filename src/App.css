@@ -45,6 +45,18 @@ main {
   background: #ffe6b3;
 }
 
+.chip.park {
+  background: #d6f5d6;
+}
+
+.chip.campground {
+  background: #ffe6b3;
+}
+
+.chip.link {
+  background: #e8e8e8;
+}
+
 textarea {
   vertical-align: top;
 }

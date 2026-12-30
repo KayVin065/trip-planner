@@ -70,7 +70,18 @@ export type PackingItem = {
 
 export type PackingValues = Pick<PackingItem, 'name' | 'quantity' | 'travelerId'>
 
+export type SavedPlace = {
+  id: string
+  tripId: string
+  kind: 'park' | 'campground' | 'link'
+  name: string
+  url: string | null
+  externalId: string | null // NPS parkCode or RIDB FacilityID
+  note: string | null
+}
+
 export type Data = {
+  places: SavedPlace[]
   trips: Trip[]
   labels: Label[]
   items: ItineraryItem[]
