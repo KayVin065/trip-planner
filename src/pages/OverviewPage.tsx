@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useOutletContext, useParams } from 'react-router'
 import type { Ctx } from '../App'
+import { fmtMoney, summary } from '../budget'
 import * as db from '../db'
 import { byDateTime, today, tripError, type Trip } from '../store'
 import TripFields, { fmtDay, readTripFields } from './TripFields'
@@ -27,6 +28,7 @@ export default function OverviewPage() {
   const labels = data.labels.filter((l) => trip.labelIds.includes(l.id))
   const travelers = data.travelers.filter((t) => t.tripId === trip.id)
   const upcoming = items.filter((i) => i.date >= today()).sort(byDateTime).slice(0, 3)
+  const sums = summary(data.expenses.filter((e) => e.tripId === trip.id))
   const inviteLink = `${location.origin}/join/${trip.inviteToken}`
   const myLabels = data.labels.filter((l) => l.ownerId === session.user.id)
 
@@ -41,8 +43,10 @@ export default function OverviewPage() {
   async function addGuest(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
-    const name = String(new FormData(form).get('name')).trim()
-    const err = name ? await run(() => db.addGuest(trip!.id, name)) : 'Name is required'
+    const f = new FormData(form)
+    const name = String(f.get('name')).trim()
+    const venmo = String(f.get('venmo')).trim() || null
+    const err = name ? await run(() => db.addGuest(trip!.id, name, venmo)) : 'Name is required'
     setGuestMsg(err)
     if (!err) form.reset()
   }
@@ -73,17 +77,26 @@ export default function OverviewPage() {
         </>
       )}
 
+      <h2>Budget</h2>
+      <p>
+        Known trip budget <strong>{fmtMoney(sums.total)}</strong>{sums.unpriced > 0 && ` (${sums.unpriced} expenses still unpriced)`} |
+        Paid to vendors <strong>{fmtMoney(sums.paid)}</strong> | Remaining vendor costs <strong>{fmtMoney(sums.remaining)}</strong> |
+        Preferred {trip.preferredBudget == null ? 'not set' : fmtMoney(trip.preferredBudget)}, maximum {trip.maxBudget == null ? 'not set' : fmtMoney(trip.maxBudget)}{' '}
+        <Link to={`/trips/${trip.id}/budget`}>Full budget</Link>
+      </p>
+
       <h2>Travelers</h2>
       <ul>
         {travelers.map((t) => (
           <li key={t.id}>
-            {t.name}{t.userId ? '' : ' (guest)'}{t.userId === session.user.id ? ' (you)' : ' '}
+            {t.name}{t.userId ? '' : ' (guest)'}{t.userId === session.user.id ? ' (you)' : ''}{t.venmo && `, Venmo @${t.venmo.replace(/^@/, '')}`}{' '}
             {t.userId !== session.user.id && <button type="button" onClick={() => removeTraveler(t.id, t.name)}>Remove</button>}
           </li>
         ))}
       </ul>
       <form onSubmit={addGuest}>
         <label>Add a guest (no account needed) <input name="name" /></label>{' '}
+        <label>Venmo username (optional) <input name="venmo" /></label>{' '}
         <button type="submit">Add guest</button>
         {guestMsg && <p role="alert">{guestMsg}</p>}
       </form>

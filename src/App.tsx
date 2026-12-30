@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useMatch, useN
 import './App.css'
 import * as db from './db'
 import AuthPage from './pages/AuthPage'
+import BudgetPage from './pages/BudgetPage'
 import ItineraryPage from './pages/ItineraryPage'
 import OverviewPage from './pages/OverviewPage'
 import ProfilePage from './pages/ProfilePage'
@@ -100,9 +101,10 @@ function SignedIn({ session }: { session: Session }) {
         <Route index element={<TripsPage />} />
         <Route path="trips/:tripId" element={<OverviewPage />} />
         <Route path="trips/:tripId/itinerary" element={<ItineraryPage />} />
+        <Route path="trips/:tripId/budget" element={<BudgetPage />} />
         <Route path="trips/:tripId/:section" element={<SectionPage />} />
         <Route path="join/:token" element={<JoinPage />} />
-        <Route path="profile" element={<ProfilePage session={session} />} />
+        <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

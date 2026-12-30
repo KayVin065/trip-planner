@@ -1,24 +1,39 @@
-import type { Data, ItineraryItem, Label, LocalData, Traveler, Trip, TripValues } from './store'
+import type { Data, Expense, ExpenseValues, ItineraryItem, Label, LocalData, Settlement, Traveler, Trip, TripValues } from './store'
 import { supabase } from './supabase'
 
-type TripRow = { id: string; owner_id: string; name: string; start_date: string; end_date: string; label_ids: string[]; invite_token: string }
+type TripRow = {
+  id: string; owner_id: string; name: string; start_date: string; end_date: string; label_ids: string[]; invite_token: string
+  preferred_budget: number | string | null; max_budget: number | string | null
+}
 type LabelRow = { id: string; user_id: string; name: string; color: string }
-type TravelerRow = { id: string; trip_id: string; user_id: string | null; name: string }
+type TravelerRow = { id: string; trip_id: string; user_id: string | null; name: string; venmo: string | null }
 type ItemRow = {
   id: string; trip_id: string; kind: ItineraryItem['kind']; title: string; date: string
   start_time: string | null; end_time: string | null; nights: number | null
   location: string | null; notes: string | null; confirmation: string | null; link: string | null
 }
+type ExpenseRow = {
+  id: string; trip_id: string; title: string; amount: number | string | null; date: string | null; paid_by: string | null
+  paid: boolean; split: 'equal' | 'custom'; note: string | null; receipt_path: string | null
+  expense_shares: { traveler_id: string; amount: number | string | null }[]
+}
+type SettlementRow = { id: string; trip_id: string; from_traveler: string; to_traveler: string; amount: number | string }
 
 type NewItem = Omit<ItineraryItem, 'id' | 'tripId'>
 
+// numeric columns can arrive as strings
+const num = (v: number | string | null) => (v == null ? null : Number(v))
+
 const toTrip = (r: TripRow): Trip => ({
   id: r.id, ownerId: r.owner_id, name: r.name, startDate: r.start_date, endDate: r.end_date, labelIds: r.label_ids, inviteToken: r.invite_token,
+  preferredBudget: num(r.preferred_budget), maxBudget: num(r.max_budget),
 })
-const fromTrip = (t: TripValues) => ({ name: t.name, start_date: t.startDate, end_date: t.endDate, label_ids: t.labelIds })
+const fromTrip = (t: TripValues) => ({
+  name: t.name, start_date: t.startDate, end_date: t.endDate, label_ids: t.labelIds, preferred_budget: t.preferredBudget, max_budget: t.maxBudget,
+})
 
 const toLabel = (r: LabelRow): Label => ({ id: r.id, ownerId: r.user_id, name: r.name, color: r.color })
-const toTraveler = (r: TravelerRow): Traveler => ({ id: r.id, tripId: r.trip_id, userId: r.user_id, name: r.name })
+const toTraveler = (r: TravelerRow): Traveler => ({ id: r.id, tripId: r.trip_id, userId: r.user_id, name: r.name, venmo: r.venmo })
 
 // Postgres returns times as HH:MM:SS; the app uses HH:MM
 const toItem = (r: ItemRow): ItineraryItem => ({
@@ -31,23 +46,38 @@ const fromItem = (i: NewItem) => ({
   location: i.location ?? null, notes: i.notes ?? null, confirmation: i.confirmation ?? null, link: i.link ?? null,
 })
 
+const toExpense = (r: ExpenseRow): Expense => ({
+  id: r.id, tripId: r.trip_id, title: r.title, amount: num(r.amount), date: r.date, paidBy: r.paid_by, paid: r.paid, split: r.split,
+  note: r.note ?? undefined, receiptPath: r.receipt_path ?? undefined,
+  shares: r.expense_shares.map((s) => ({ travelerId: s.traveler_id, amount: num(s.amount) })),
+})
+const fromExpense = (e: ExpenseValues) => ({
+  title: e.title, amount: e.amount, date: e.date, paid_by: e.paidBy, paid: e.paid, split: e.split, note: e.note ?? null,
+})
+
+const toSettlement = (r: SettlementRow): Settlement => ({ id: r.id, tripId: r.trip_id, from: r.from_traveler, to: r.to_traveler, amount: Number(r.amount) })
+
 function ok<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message)
   return res.data as T
 }
 
 export async function loadAll(): Promise<Data> {
-  const [trips, labels, items, travelers] = await Promise.all([
+  const [trips, labels, items, travelers, expenses, settlements] = await Promise.all([
     supabase.from('trips').select('*').order('start_date'),
     supabase.from('labels').select('*').order('name'),
     supabase.from('itinerary_items').select('*'),
     supabase.from('travelers').select('*').order('created_at'),
+    supabase.from('expenses').select('*, expense_shares(traveler_id, amount)').order('date', { nullsFirst: false }).order('created_at'),
+    supabase.from('settlements').select('*').order('created_at'),
   ])
   return {
     trips: ok<TripRow[]>(trips).map(toTrip),
     labels: ok<LabelRow[]>(labels).map(toLabel),
     items: ok<ItemRow[]>(items).map(toItem),
     travelers: ok<TravelerRow[]>(travelers).map(toTraveler),
+    expenses: ok<ExpenseRow[]>(expenses).map(toExpense),
+    settlements: ok<SettlementRow[]>(settlements).map(toSettlement),
   }
 }
 
@@ -62,10 +92,57 @@ export const addItem = async (tripId: string, i: NewItem) => ok(await supabase.f
 export const updateItem = async (id: string, i: NewItem) => ok(await supabase.from('itinerary_items').update(fromItem(i)).eq('id', id))
 export const deleteItem = async (id: string) => ok(await supabase.from('itinerary_items').delete().eq('id', id))
 
-export const addGuest = async (tripId: string, name: string) => ok(await supabase.from('travelers').insert({ trip_id: tripId, name }))
+export const addGuest = async (tripId: string, name: string, venmo: string | null) => ok(await supabase.from('travelers').insert({ trip_id: tripId, name, venmo }))
 export const deleteTraveler = async (id: string) => ok(await supabase.from('travelers').delete().eq('id', id))
 
+/** Saves the Venmo username on the profile (for future trips) and on every traveler row of this user. */
+export async function updateMyVenmo(userId: string, venmo: string | null) {
+  const { error } = await supabase.auth.updateUser({ data: { venmo } })
+  if (error) throw new Error(error.message)
+  // new traveler rows read the Venmo name from the login token, so get a fresh one now
+  await supabase.auth.refreshSession()
+  ok(await supabase.from('travelers').update({ venmo }).eq('user_id', userId))
+}
+
 export const joinTrip = async (token: string) => ok(await supabase.rpc('join_trip', { token })) as string
+
+const receipts = () => supabase.storage.from('receipts')
+
+async function saveShares(expenseId: string, shares: ExpenseValues['shares']) {
+  ok(await supabase.from('expense_shares').delete().eq('expense_id', expenseId))
+  if (shares.length) ok(await supabase.from('expense_shares').insert(shares.map((s) => ({ expense_id: expenseId, traveler_id: s.travelerId, amount: s.amount }))))
+}
+
+async function saveReceipt(tripId: string, expenseId: string, file: File, oldPath?: string) {
+  const path = `${tripId}/${expenseId}-${Date.now()}.${file.name.split('.').pop() ?? 'jpg'}`
+  ok(await receipts().upload(path, file))
+  ok(await supabase.from('expenses').update({ receipt_path: path }).eq('id', expenseId))
+  if (oldPath) await receipts().remove([oldPath])
+}
+
+export async function addExpense(tripId: string, e: ExpenseValues, file: File | null) {
+  const row = ok(await supabase.from('expenses').insert({ ...fromExpense(e), trip_id: tripId }).select('id').single<{ id: string }>())
+  await saveShares(row.id, e.shares)
+  if (file) await saveReceipt(tripId, row.id, file)
+}
+
+export async function updateExpense(old: Expense, e: ExpenseValues, file: File | null) {
+  ok(await supabase.from('expenses').update(fromExpense(e)).eq('id', old.id))
+  await saveShares(old.id, e.shares)
+  if (file) await saveReceipt(old.tripId, old.id, file, old.receiptPath)
+}
+
+export async function deleteExpense(e: Expense) {
+  ok(await supabase.from('expenses').delete().eq('id', e.id))
+  if (e.receiptPath) await receipts().remove([e.receiptPath])
+}
+
+/** A short-lived URL for viewing a receipt photo. */
+export const receiptUrl = async (path: string) => ok(await receipts().createSignedUrl(path, 60)).signedUrl
+
+export const addSettlement = async (tripId: string, from: string, to: string, amount: number) =>
+  ok(await supabase.from('settlements').insert({ trip_id: tripId, from_traveler: from, to_traveler: to, amount }))
+export const deleteSettlement = async (id: string) => ok(await supabase.from('settlements').delete().eq('id', id))
 
 /** One-time upload of trips saved in this browser before accounts existed. */
 export async function uploadLocal(local: LocalData, existingLabels: Label[]) {
@@ -77,7 +154,8 @@ export async function uploadLocal(local: LocalData, existingLabels: Label[]) {
     labelId.set(l.id, id)
   }
   for (const t of local.trips) {
-    const row = await addTrip({ ...t, labelIds: t.labelIds.map((id) => labelId.get(id)).filter((id): id is string => !!id) })
+    const labelIds = t.labelIds.map((id) => labelId.get(id)).filter((id): id is string => !!id)
+    const row = await addTrip({ ...t, labelIds, preferredBudget: null, maxBudget: null })
     const items = local.items.filter((i) => i.tripId === t.id).map((i) => ({ ...fromItem(i), trip_id: row.id }))
     if (items.length) ok(await supabase.from('itinerary_items').insert(items))
   }

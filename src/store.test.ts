@@ -2,19 +2,21 @@ import { expect, test } from 'vitest'
 import { toIcs } from './ics'
 import { addDays, eachDay, itemError, labelError, tripError, type ItineraryItem, type Trip } from './store'
 
-const trip: Trip = { id: 't1', ownerId: 'u1', name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], inviteToken: 'tok' }
-const base = { name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [] }
+const trip: Trip = { id: 't1', ownerId: 'u1', name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], inviteToken: 'tok', preferredBudget: null, maxBudget: null }
+const base = { name: 'Zion', startDate: '2027-04-24', endDate: '2027-05-01', labelIds: [], preferredBudget: null, maxBudget: null }
 const item: ItineraryItem = { id: 'i1', tripId: 't1', kind: 'activity', title: 'Hike', date: '2027-04-25' }
 
 test('tripError accepts a valid trip', () => {
   expect(tripError(base)).toBeNull()
   expect(tripError({ ...base, endDate: base.startDate })).toBeNull()
+  expect(tripError({ ...base, preferredBudget: 6000, maxBudget: 9000 })).toBeNull()
 })
 
 test('tripError rejects bad input', () => {
   expect(tripError({ ...base, name: '  ' })).toMatch(/name/)
   expect(tripError({ ...base, endDate: '' })).toMatch(/dates/)
   expect(tripError({ ...base, endDate: '2027-04-23' })).toMatch(/End date/)
+  expect(tripError({ ...base, preferredBudget: 9000, maxBudget: 6000 })).toMatch(/Maximum/)
 })
 
 test('tripError refuses to strand an item outside the new dates', () => {

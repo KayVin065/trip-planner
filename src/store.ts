@@ -1,3 +1,5 @@
+import { budgetCapsError } from './budget'
+
 export type Label = { id: string; ownerId: string; name: string; color: string }
 
 export type Trip = {
@@ -8,12 +10,14 @@ export type Trip = {
   endDate: string // YYYY-MM-DD
   labelIds: string[]
   inviteToken: string
+  preferredBudget: number | null
+  maxBudget: number | null
 }
 
 /** The fields a user fills in for a trip. */
-export type TripValues = Pick<Trip, 'name' | 'startDate' | 'endDate' | 'labelIds'>
+export type TripValues = Pick<Trip, 'name' | 'startDate' | 'endDate' | 'labelIds' | 'preferredBudget' | 'maxBudget'>
 
-export type Traveler = { id: string; tripId: string; userId: string | null; name: string }
+export type Traveler = { id: string; tripId: string; userId: string | null; name: string; venmo: string | null }
 
 export type ItemKind = 'activity' | 'travel' | 'lodging'
 
@@ -33,7 +37,35 @@ export type ItineraryItem = {
   link?: string
 }
 
-export type Data = { trips: Trip[]; labels: Label[]; items: ItineraryItem[]; travelers: Traveler[] }
+export type Share = { travelerId: string; amount: number | null } // amount null = equal share
+
+export type Expense = {
+  id: string
+  tripId: string
+  title: string
+  amount: number | null // null = not priced yet
+  date: string | null
+  paidBy: string | null // traveler id
+  paid: boolean // paid to the vendor already
+  split: 'equal' | 'custom'
+  note?: string
+  receiptPath?: string
+  shares: Share[]
+}
+
+export type ExpenseValues = Omit<Expense, 'id' | 'tripId' | 'receiptPath'>
+
+/** A payment between travelers to settle up, recorded by hand. */
+export type Settlement = { id: string; tripId: string; from: string; to: string; amount: number }
+
+export type Data = {
+  trips: Trip[]
+  labels: Label[]
+  items: ItineraryItem[]
+  travelers: Traveler[]
+  expenses: Expense[]
+  settlements: Settlement[]
+}
 
 /** Shape of the pre-account data phases 1 and 2 kept in localStorage. */
 export type LocalData = {
@@ -83,7 +115,7 @@ export function tripError(trip: TripValues, items: ItineraryItem[] = []): string
   if (trip.endDate < trip.startDate) return 'End date must be on or after the start date'
   const outside = items.find((i) => i.date < trip.startDate || itemEnd(i) > trip.endDate)
   if (outside) return `"${outside.title}" would fall outside the trip dates`
-  return null
+  return budgetCapsError(trip)
 }
 
 export function labelError(label: Pick<Label, 'name' | 'color'>, existing: Pick<Label, 'name'>[]): string | null {

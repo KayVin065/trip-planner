@@ -5,7 +5,7 @@ import * as db from '../db'
 import { LOCAL_KEY, labelError, loadLocal, today, tripError } from '../store'
 import TripFields, { readTripFields } from './TripFields'
 
-const blank = { name: '', startDate: today(), endDate: today(), labelIds: [] }
+const blank = { name: '', startDate: today(), endDate: today(), labelIds: [], preferredBudget: null, maxBudget: null }
 
 export default function TripsPage() {
   const { data, session, run } = useOutletContext<Ctx>()
