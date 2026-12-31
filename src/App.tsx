@@ -27,6 +27,7 @@ function Sidebar() {
   return (
     <nav>
       <NavLink to="/">My trips</NavLink>
+      {!base && <NavLink to="/research">Research</NavLink>}
       {base && (
         <>
           <NavLink to={base} end>Overview</NavLink>
@@ -108,6 +109,7 @@ function SignedIn({ session }: { session: Session }) {
         <Route path="trips/:tripId/research" element={<ResearchPage />} />
         <Route path="trips/:tripId/:section" element={<SectionPage />} />
         <Route path="join/:token" element={<JoinPage />} />
+        <Route path="research" element={<ResearchPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

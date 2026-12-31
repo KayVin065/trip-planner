@@ -1,5 +1,5 @@
 {
   "outputDirectory": "dist",
   "devCommand": "npx vite --port $PORT",
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/((?!api/|@)[^.]*)", "destination": "/index.html" }]
 }

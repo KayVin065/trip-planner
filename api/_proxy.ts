@@ -20,7 +20,7 @@ async function signedIn(req: IncomingMessage): Promise<boolean> {
 }
 
 /** Forward an allowed upstream call, passing through only the listed query params. */
-export function proxy(opts: { base: string; paths: readonly string[]; params: readonly string[]; headers: Record<string, string> }): Handler {
+export function proxy(opts: { base: string; paths: readonly string[]; params: readonly string[]; headers: Record<string, string>; slim?: Record<string, (body: any) => unknown> }): Handler {
   return async (req, res) => {
     if (!(await signedIn(req))) return send(res, 401, JSON.stringify({ error: 'Sign in required' }))
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -34,7 +34,8 @@ export function proxy(opts: { base: string; paths: readonly string[]; params: re
     const r = await fetch(upstream, { headers: opts.headers })
     const body = await r.text()
     if (!r.ok) return send(res, 502, JSON.stringify({ error: `Upstream ${r.status}` }))
-    // public reference data: let Vercel's edge cache it for an hour
-    send(res, 200, body, { 'cache-control': 's-maxage=3600' })
+    const slim = opts.slim?.[path]
+    // public reference data: Vercel's edge serves it for an hour, then keeps serving the old copy for a day while it refreshes
+    send(res, 200, slim ? JSON.stringify(slim(JSON.parse(body))) : body, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' })
   }
 }

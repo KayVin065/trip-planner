@@ -8,7 +8,7 @@ export async function apiGet<T>(fn: 'nps' | 'ridb', params: Record<string, strin
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.error ?? `Request failed (${res.status}). Run the site with "npx vercel dev" for the research APIs.`)
+    throw new Error(body.error ?? `Request failed (${res.status}). Run the site with "vercel dev" for the research APIs.`)
   }
   return res.json()
 }
