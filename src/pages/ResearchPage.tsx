@@ -4,7 +4,7 @@ import { apiGet } from '../api'
 import type { Ctx } from '../App'
 import * as db from '../db'
 import { allParks, campgroundUrl, closedDays, filterParks, parkTypes, type NpsAlert, type NpsPark, type ParkType, type RidbFacility } from '../research'
-import { eachDay, type SavedPlace } from '../store'
+import { eachDay, type SavedPlace, type Trip } from '../store'
 
 /** What a saved place hands to the itinerary form via router state. */
 export type ItineraryPrefill = { title: string; location?: string; link?: string }
@@ -58,6 +58,29 @@ function Pager({ s }: { s: { page: number; pages: number; busy: boolean; goTo: (
   )
 }
 
+type NewPlace = Omit<SavedPlace, 'id' | 'tripId'>
+
+/** Inside a trip: one "Save to trip" button. Outside: "Add to trip" reveals a dropdown of the user's trips. */
+function SaveControl({ place, trip, trips, saved, onSave }: { place: NewPlace; trip?: Trip; trips: Trip[]; saved: SavedPlace[]; onSave: (tripId: string, place: NewPlace) => void }) {
+  const [open, setOpen] = useState(false)
+  const savedIn = trips.filter((t) => saved.some((p) => p.tripId === t.id && p.kind === place.kind && p.externalId === place.externalId))
+  if (trip) return savedIn.some((t) => t.id === trip.id) ? <span>(saved)</span> : <button type="button" onClick={() => onSave(trip.id, place)}>Save to trip</button>
+  if (trips.length === 0) return <small>Create a trip to save this.</small>
+  return (
+    <>
+      {savedIn.length > 0 && <span>(saved to {savedIn.map((t) => t.name).join(', ')}) </span>}
+      {open ? (
+        <select autoFocus onChange={(e) => { if (e.target.value) onSave(e.target.value, place); setOpen(false) }} onBlur={() => setOpen(false)}>
+          <option value="">Choose a trip...</option>
+          {trips.map((t) => <option key={t.id} value={t.id} disabled={savedIn.includes(t)}>{t.name}{savedIn.includes(t) ? ' (saved)' : ''}</option>)}
+        </select>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)}>Add to trip</button>
+      )}
+    </>
+  )
+}
+
 /** Inside a trip (/trips/:id/research) parks can be saved and are checked against the trip's dates.
  *  Standalone (/research) the visitor picks the dates to check against. */
 export default function ResearchPage() {
@@ -107,8 +130,8 @@ export default function ResearchPage() {
   const dates: Range | null = trip ? { start: trip.startDate, end: trip.endDate } : range
   const dayCount = dates ? eachDay(dates.start, dates.end).length : 0
 
-  const save = async (p: Omit<SavedPlace, 'id' | 'tripId'>) => setMsg(await run(() => db.addPlace(trip!.id, p)))
-  const isSaved = (kind: SavedPlace['kind'], externalId: string) => places.some((p) => p.kind === kind && p.externalId === externalId)
+  const save = async (tripId: string, p: NewPlace) => setMsg(await run(() => db.addPlace(tripId, p)))
+  const saveControl = (place: NewPlace) => <SaveControl place={place} trip={trip} trips={data.trips} saved={data.places} onSave={save} />
 
   async function addLink(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -117,7 +140,7 @@ export default function ResearchPage() {
     const url = field(f, 'url')
     const name = field(f, 'name') || url
     if (!/^https?:\/\//.test(url)) return setMsg('Link must start with http:// or https://')
-    await save({ kind: 'link', name, url, externalId: null, note: field(f, 'note') || null })
+    await save(trip!.id, { kind: 'link', name, url, externalId: null, note: field(f, 'note') || null })
     form.reset()
   }
 
@@ -126,7 +149,7 @@ export default function ResearchPage() {
   return (
     <>
       <h1>Research</h1>
-      {!trip && <p>Pick dates to see only parks open then. To save a park, open a trip and use its Research tab.</p>}
+      {!trip && <p>Pick dates to see only sites open then. Use "Add to trip" to save a site to one of your trips.</p>}
       {msg && <p role="alert">{msg}</p>}
 
       {trip && (
@@ -183,9 +206,7 @@ export default function ResearchPage() {
           return (
           <li key={p.parkCode}>
             <strong>{p.fullName}</strong> <small>{p.designation}</small> ({p.states}) <a href={p.url} target="_blank" rel="noreferrer">nps.gov</a>{' '}
-            {trip && (isSaved('park', p.parkCode) ? <span>(saved)</span> : (
-              <button type="button" onClick={() => save({ kind: 'park', name: p.fullName, url: p.url, externalId: p.parkCode, note: null })}>Save to trip</button>
-            ))}
+            {saveControl({ kind: 'park', name: p.fullName, url: p.url, externalId: p.parkCode, note: null })}
             {closed.length > 0 && <p role="alert">Closed on {closed.length} of your {dayCount} days: {closed.join(', ')}</p>}
           </li>
           )
@@ -205,9 +226,7 @@ export default function ResearchPage() {
         {camps.results?.map((f) => (
           <li key={f.FacilityID}>
             <strong>{f.FacilityName}</strong> {f.Reservable ? <a href={campgroundUrl(f)} target="_blank" rel="noreferrer">Book on Recreation.gov</a> : '(first come, first served)'}{' '}
-            {trip && (isSaved('campground', f.FacilityID) ? <span>(saved)</span> : (
-              <button type="button" onClick={() => save({ kind: 'campground', name: f.FacilityName, url: f.Reservable ? campgroundUrl(f) : null, externalId: f.FacilityID, note: null })}>Save to trip</button>
-            ))}
+            {saveControl({ kind: 'campground', name: f.FacilityName, url: f.Reservable ? campgroundUrl(f) : null, externalId: f.FacilityID, note: null })}
           </li>
         ))}
       </ul>
